@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <style>
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: #1e1e2f;
+            color: #c8c8d0;
+            margin: 0;
+            padding: 20px;
+            text-align: center;
+        }
+        h1 { color: #ffffff; margin-bottom: 20px; }
+        
+        .schema-container {
+            position: relative;
+            width: 100%;
+            max-width: 900px;
+            margin: 0 auto 30px auto;
+            background-color: #ffffff;
+            border-radius: 8px;
+            padding: 20px;
+            box-sizing: border-box;
+        }
+        .schema-container img { width: 100%; display: block; }
+        
+        .sensor-overlay {
+            position: absolute;
+            background: rgba(42, 42, 64, 0.9);
+            border: 1px solid #64b5f6;
+            padding: 4px 8px;
+            border-radius: 4px;
+            font-family: monospace;
+            font-size: 14px;
+            font-weight: bold;
+            color: #fff;
+            transform: translate(-50%, -50%);
+            white-space: nowrap;
+        }
+
+        table {
+            border-collapse: collapse;
+            width: 100%;
+            max-width: 900px;
+            margin: 0 auto 20px auto;
+            background-color: #2a2a40;
+            border-radius: 8px;
+            overflow: hidden;
+        }
+        th, td {
+            padding: 10px 15px;
+            text-align: left;
+            border-bottom: 1px solid #3f3f5a;
+        }
+        th { background-color: #3f3f5a; color: #ffffff; }
+        
+        .status-left {
+            position: fixed;
+            bottom: 15px; left: 15px;
+            font-weight: bold;
+        }
+        .status-right {
+            position: fixed;
+            bottom: 15px; right: 15px;
+            color: #aaa;
+        }
+        
+        .val-digital-on { color: #4caf50; font-weight: bold; }
+        .val-digital-off { color: #f44336; font-weight: bold; }
+    </style>
+</head>
+<body>
+
+    <h1>Панель контролю</h1>
+
+    <div class="schema-container">
+        <img src="/static/vvr1000.svg" alt="Схема роботи АЕС">
+        
+        <div id="overlay-control_rods" class="sensor-overlay" style="top: 15%; left: 22%;">--</div>
+        <div id="overlay-reactor_temp" class="sensor-overlay" style="top: 40%; left: 22%;">--</div>
+        <div id="overlay-primary_pressure" class="sensor-overlay" style="top: 28%; left: 32%;">--</div>
+        <div id="overlay-pump_status" class="sensor-overlay" style="top: 63%; left: 28%;">--</div>
+        <div id="overlay-turbine_rpm" class="sensor-overlay" style="top: 22%; left: 58%;">--</div>
+        <div id="overlay-gen_power" class="sensor-overlay" style="top: 22%; left: 72%;">--</div>
+        <div id="overlay-gen_breaker" class="sensor-overlay" style="top: 35%; left: 72%;">--</div>
+    </div>
+
+    <table>
+        <thead>
+            <tr>
+                <th>Параметр</th>
+                <th>Значення</th>
+            </tr>
+        </thead>
+        <tbody id="sensor-table-body">
+        </tbody>
+    </table>
+
+    <div id="ws-status" class="status-left" style="color: #ff9800;">З'єднання...</div>
+    <div id="last-update" class="status-right">Очікування даних...</div>
+
+    <script>
+        const sensorMeta = {
+            "reactor_temp": { name: "Температура реактора", unit: "°C" },
+            "primary_pressure": { name: "Тиск 1-го контуру", unit: "МПа" },
+            "turbine_rpm": { name: "Оберти турбіни", unit: "об/хв" },
+            "gen_power": { name: "Потужність генератора", unit: "МВт" },
+            "coolant_level": { name: "Рівень теплоносія", unit: "м" },
+            "steam_flow": { name: "Витрата пари", unit: "т/год" },
+            "control_rods": { name: "Стрижні управління", unit: "%" },
+            "valves_state": { name: "Стан клапанів", unit: "" },
+            "pump_status": { name: "Головний насос", unit: "" },
+            "gen_breaker": { name: "Підключення до мережі", unit: "" }
+        };
+
+        const ws = new WebSocket("ws://" + window.location.host + "/ws");
+        const statusEl = document.getElementById("ws-status");
+        const updateEl = document.getElementById("last-update");
+        const tableBody = document.getElementById("sensor-table-body");
+
+        ws.onopen = () => {
+            statusEl.textContent = "Підключено";
+            statusEl.style.color = "#4caf50";
+        };
+
+        ws.onclose = () => {
+            statusEl.textContent = "Відключено";
+            statusEl.style.color = "#f44336";
+        };
+
+        ws.onmessage = (event) => {
+            const data = JSON.parse(event.data);
+            tableBody.innerHTML = "";
+            
+            for (const [key, value] of Object.entries(data)) {
+                if (key === "timestamp") {
+                    const date = new Date(parseFloat(value) * 1000);
+                    updateEl.textContent = "Оновлено: " + date.toLocaleTimeString('uk-UA');
+                    continue;
+                }
+
+                let displayValueHTML = "";
+                let rawValueText = "";
+                
+                if (key === "pump_status" || key === "gen_breaker") {
+                    displayValueHTML = value === "1" ? "<span class='val-digital-on'>УВІМК</span>" : "<span class='val-digital-off'>ВИМК</span>";
+                    rawValueText = value === "1" ? "УВІМК" : "ВИМК";
+                } else {
+                    const roundedVal = parseFloat(value).toFixed(1);
+                    displayValueHTML = roundedVal;
+                    rawValueText = roundedVal;
+                }
+
+                const meta = sensorMeta[key] || { name: key, unit: "" };
+                const unitText = meta.unit ? " " + meta.unit : "";
+
+                const overlay = document.getElementById("overlay-" + key);
+                if (overlay) {
+                    overlay.textContent = rawValueText + unitText;
+                }
+
+                const row = document.createElement("tr");
+                row.innerHTML = `<td>${meta.name}</td><td>${displayValueHTML}${unitText}</td>`;
+                tableBody.appendChild(row);
+            }
+        };
+    </script>
+</body>
+</html>
